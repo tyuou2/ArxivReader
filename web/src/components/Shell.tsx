@@ -28,7 +28,7 @@ export function Shell({ daily, children }: { daily: boolean; children: Component
         <div class="mx-auto max-w-[824px] px-8 max-[760px]:px-4">
           {children}
           <footer class="mt-[60px] flex gap-[18px] border-t border-border pb-10 pt-[18px] text-sm text-muted-foreground">
-            <span>© 2026 阿汐</span>
+            <span>© 2026 林夕夕 · Based on <a href="https://github.com/Axi404/ArxivReader" target="_blank" rel="noreferrer" class="underline decoration-foreground/30 underline-offset-[3px] hover:text-foreground">ArxivReader by Axi</a></span>
           </footer>
         </div>
       </main>
