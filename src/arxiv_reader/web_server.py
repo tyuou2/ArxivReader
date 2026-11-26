@@ -5,6 +5,7 @@ paper.axi404.top 的数据接口。网页本身是 web/ 下的 Astro 项目，�
 """
 
 import json
+import hashlib
 import logging
 import re
 import threading
@@ -17,12 +18,13 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .config import Config, load_config
 from .storage import DailyListing, PaperStorage, atomic_write_json
+from .topics import match_topics
 from .traffic_stats import TrafficStats, get_traffic_stats, shutdown_traffic_stats
 
 logger = logging.getLogger(__name__)
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SUMMARY_VERSION = 4  # 概览统计的字段变了就加一，旧缓存自动重算
+SUMMARY_VERSION = 5  # 概览统计结构或匹配逻辑变化时重算
 
 # 全局对象（lifespan 里初始化）
 storage: Optional[PaperStorage] = None
@@ -34,29 +36,95 @@ summaries: Optional["SummaryCache"] = None
 # ---------- 每天的统计（缓存到 data/web_summary_cache.json，重启不用重算） ----------
 
 
-def summarize(data: Dict[str, Any]) -> Dict[str, Any]:
-    """按“分类里的一条”来数：一篇 cs.CV 的新提交同时挂到 cs.RO，就在两边各算一条，
-    这样新提交 + cross-list = 已翻译，和每个分类旁边的数一致"""
-    listing = DailyListing.from_dict(data)
-    categories = []
-    for code, counts in listing.counts().items():
-        translated = sum(
-            1 for p in listing.papers_by_category.get(code, []) if p.is_translated()
+def _topic_view(data: Dict[str, Any], selected_topic: Optional[str] = None) -> Dict[str, Any]:
+    """将磁盘上的原始 arXiv 分类汇总转换成前端的主题视图。"""
+    topic_list = config.topics if config else []
+    unique: Dict[str, Dict[str, Any]] = {}
+    for papers in (data.get("papers_by_category") or {}).values():
+        for raw in papers:
+            arxiv_id = raw.get("arxiv_id")
+            if not arxiv_id:
+                continue
+            topic_ids = (
+                match_topics(
+                    str(raw.get("title") or ""),
+                    str(raw.get("abstract") or ""),
+                    config.topic_keywords,
+                    topic_list,
+                )
+                if config and topic_list
+                else []
+            )
+            if not topic_ids:
+                continue
+            paper = dict(raw)
+            paper["matched_topics"] = topic_ids
+            paper["topic_labels"] = [topic.name for topic in topic_list if topic.id in topic_ids]
+            previous = unique.get(arxiv_id)
+            # 同一论文可能在来源分类中同时是 new 和 cross；展示只保留一份。
+            if previous is None or (previous.get("kind") == "cross" and paper.get("kind") == "new"):
+                unique[arxiv_id] = paper
+
+    all_papers = list(unique.values())
+    topic_summaries = []
+    for topic in topic_list:
+        matched = [paper for paper in all_papers if topic.id in paper["matched_topics"]]
+        topic_summaries.append(
+            {
+                "id": topic.id,
+                "name": topic.name,
+                "count": len(matched),
+                "translated": sum(
+                    bool(paper.get("title_zh")) and bool(paper.get("abstract_zh"))
+                    for paper in matched
+                ),
+            }
         )
-        categories.append({"code": code, "translated": translated, **counts})
+
+    papers = all_papers
+    if selected_topic:
+        papers = [paper for paper in all_papers if selected_topic in paper["matched_topics"]]
+    summary = {
+        "total": len(all_papers),
+        "translated": sum(
+            bool(paper.get("title_zh")) and bool(paper.get("abstract_zh"))
+            for paper in all_papers
+        ),
+        "topics": topic_summaries,
+    }
     return {
-        "total": len(listing.unique_papers()),
-        "new": sum(c["new"] for c in categories),
-        "cross": sum(c["cross"] for c in categories),
-        "translated": sum(c["translated"] for c in categories),
-        "categories": categories,
+        "date": data.get("date", ""),
+        "format": data.get("format", 3),
+        "status": data.get("status") or {},
+        "topics": topic_summaries,
+        "papers": papers,
+        "total_papers": len(papers),
+        "summary": summary,
+        "selected_topic": selected_topic,
     }
 
 
+def _topic_signature(current: Optional[Config]) -> str:
+    payload = {
+        "keywords": current.topic_keywords if current else {},
+        "topics": [
+            {"id": topic.id, "name": topic.name, "require": topic.require}
+            for topic in (current.topics if current else [])
+        ],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def summarize(data: Dict[str, Any]) -> Dict[str, Any]:
+    """按唯一论文统计主题命中数；arXiv 来源分类仍留在磁盘原始数据中。"""
+    return _topic_view(data)["summary"]
+
+
 class SummaryCache:
-    def __init__(self, storage: PaperStorage):
+    def __init__(self, storage: PaperStorage, current_config: Config):
         self.storage = storage
         self.path = storage.data_dir / "web_summary_cache.json"
+        self.topic_signature = _topic_signature(current_config)
         self.lock = threading.Lock()
         self.items: Dict[str, Dict[str, Any]] = {}
         try:
@@ -81,6 +149,7 @@ class SummaryCache:
                 item
                 and item.get("stamp") == stamp
                 and item.get("v") == SUMMARY_VERSION
+                and item.get("topics") == self.topic_signature
             ):
                 return item["summary"]
         if not compute:
@@ -93,6 +162,7 @@ class SummaryCache:
             self.items[day] = {
                 "stamp": stamp,
                 "v": SUMMARY_VERSION,
+                "topics": self.topic_signature,
                 "summary": summary,
             }
         return summary
@@ -128,7 +198,7 @@ async def lifespan(app: FastAPI):
     config = load_config(config_path, validate=False)
     storage = PaperStorage(config)
     traffic_stats = get_traffic_stats(storage.data_dir / "traffic")
-    summaries = SummaryCache(storage)
+    summaries = SummaryCache(storage, config)
     threading.Thread(target=summaries.warm, name="summary-warm", daemon=True).start()
     logger.info("Web API 已启动")
     yield
@@ -148,14 +218,24 @@ app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=6)
 
 @app.get("/api/dates")
 async def get_dates():
-    dates = storage.list_dates()
+    dates = [
+        day
+        for day in storage.list_dates()
+        if summaries.get(day, compute=True)
+        and summaries.get(day).get("total", 0) > 0
+    ]
     return {"dates": dates, "total": len(dates)}
 
 
 @app.get("/api/overview")
 async def get_overview():
     """首页：每一天的统计（新的在前；还没算好的是 null，最新一天当场算）、总数和访问量"""
-    dates = storage.list_dates()
+    dates = [
+        day
+        for day in storage.list_dates()
+        if summaries.get(day, compute=True)
+        and summaries.get(day).get("total", 0) > 0
+    ]
     days = [
         {"date": day, "summary": summaries.get(day, compute=(k == 0))}
         for k, day in enumerate(dates)
@@ -163,7 +243,7 @@ async def get_overview():
     traffic = traffic_stats.get_summary() if traffic_stats else {}
     return {
         "days": days,
-        "stats": {"days": len(dates), "papers": storage.count_papers()},
+        "stats": {"days": len(dates), "papers": _count_matching_papers()},
         "traffic": {
             "daily": traffic.get("daily", 0),
             "total": traffic.get("total", 0),
@@ -186,15 +266,20 @@ async def get_daily_papers(
     kind: Optional[str] = Query(
         None, pattern="^(new|cross)$", description="只要新提交或 cross-list"
     ),
+    topic: Optional[str] = Query(None, description="只要一个配置的研究主题"),
 ):
-    """某一天的数据；不带参数时原样返回文件"""
+    """默认返回主题视图；category/kind 参数保留原有 cross-list 查询能力。"""
     if not DATE_RE.match(date) or not storage.daily_path(date).exists():
         raise HTTPException(status_code=404, detail=f"未找到 {date} 的数据")
-    if not category and not kind:
-        return FileResponse(storage.daily_path(date), media_type="application/json")
     data = storage.load_daily_papers(date)
     if not data:
         raise HTTPException(status_code=404, detail=f"未找到 {date} 的数据")
+    if not category and not kind:
+        valid_topics = {item.id for item in (config.topics if config else [])}
+        if topic and topic not in valid_topics:
+            raise HTTPException(status_code=404, detail=f"未找到主题 {topic}")
+        return JSONResponse(_topic_view(data, selected_topic=topic))
+
     papers_by_category = data.get("papers_by_category", {})
     if category:
         papers_by_category = {
@@ -223,7 +308,9 @@ async def get_paper(arxiv_id: str):
 
 @app.get("/api/stats")
 async def get_stats():
-    return storage.get_statistics()
+    result = storage.get_statistics()
+    result["total_papers"] = _count_matching_papers()
+    return result
 
 
 @app.get("/api/traffic")
@@ -246,18 +333,31 @@ async def search_papers(
         data = storage.load_daily_papers(day)
         if not data:
             continue
-        for papers in data.get("papers_by_category", {}).values():
-            for p in papers:
-                if p.get("arxiv_id") in seen:
-                    continue
-                text = " ".join(
-                    str(p.get(k) or "")
-                    for k in ("title", "title_zh", "abstract", "abstract_zh")
-                ).lower()
-                if needle in text:
-                    seen.add(p.get("arxiv_id"))
-                    results.append(p)
+        for p in _topic_view(data)["papers"]:
+            if p.get("arxiv_id") in seen:
+                continue
+            text = " ".join(
+                str(p.get(k) or "")
+                for k in ("title", "title_zh", "abstract", "abstract_zh")
+            ).lower()
+            if needle in text:
+                seen.add(p.get("arxiv_id"))
+                results.append(p)
     return {"query": q, "results": results, "total": len(results)}
+
+
+def _count_matching_papers() -> int:
+    """统计 papers 目录里按当前主题配置命中的唯一论文数。"""
+    if not config or not config.topics:
+        return storage.count_papers()
+    count = 0
+    for path in storage.papers_dir.glob("*.json"):
+        paper = storage.load_paper(path.stem)
+        if paper and match_topics(
+            paper.title, paper.abstract, config.topic_keywords, config.topics
+        ):
+            count += 1
+    return count
 
 
 def run_server(

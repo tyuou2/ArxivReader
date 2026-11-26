@@ -2,7 +2,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { fetchOverview } from '../lib/api'
-import { categoryName } from '../lib/categories'
 import { monthLabel, weekdayOf } from '../lib/dates'
 import { pageFromSearch, pageHref } from '../lib/pages'
 import { prefs, prefsReady } from '../lib/store'
@@ -113,7 +112,7 @@ export function HomeApp() {
                 <thead>
                   <tr class="text-faint">
                     <th class="pb-1.5 text-left font-normal" />
-                    {['新提交', 'cross-list', '已翻译'].map((h) => (
+                    {['论文', '已翻译'].map((h) => (
                       <th key={h} class="w-[22%] pb-1.5 text-right font-normal">
                         {h}
                       </th>
@@ -121,15 +120,13 @@ export function HomeApp() {
                   </tr>
                 </thead>
                 <tbody>
-                  {latest.summary.categories.map((c) => (
-                    <tr key={c.code} class="border-t border-border">
+                  {latest.summary.topics.map((topic) => (
+                    <tr key={topic.id} class="border-t border-border">
                       <td class="py-[7px]">
-                        <a href={`/daily/${latest.date}#cat-${c.code.replace('.', '-')}`}>{c.code}</a>
-                        <span class="ml-2 text-faint max-[760px]:hidden">{categoryName(c.code)}</span>
+                        <a href={`/daily/${latest.date}`}>{topic.name}</a>
                       </td>
-                      <td class="py-[7px] text-right tabular-nums">{c.new}</td>
-                      <td class="py-[7px] text-right tabular-nums">{c.cross}</td>
-                      <td class="py-[7px] text-right tabular-nums">{c.translated}</td>
+                      <td class="py-[7px] text-right tabular-nums">{topic.count}</td>
+                      <td class="py-[7px] text-right tabular-nums">{topic.translated}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -158,10 +155,10 @@ export function HomeApp() {
                       <span class="tabular-nums group-hover:underline group-hover:underline-offset-[3px]">{d.date}</span>
                       <span class="w-[2.4em] text-sm text-faint">{weekdayOf(d.date)}</span>
                       <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm text-muted-foreground max-[760px]:hidden">
-                        {d.summary?.categories.map((c) => (
-                          <span key={c.code} class="mr-3.5">
-                            <span class="mr-1.5 text-faint">{c.code}</span>
-                            {c.new + c.cross}
+                        {d.summary?.topics.filter((topic) => topic.count > 0).map((topic) => (
+                          <span key={topic.id} class="mr-3.5">
+                            <span class="mr-1.5 text-faint">{topic.name}</span>
+                            {topic.count}
                           </span>
                         ))}
                       </span>

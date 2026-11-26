@@ -7,7 +7,7 @@ import { Rich } from './Rich'
 
 const LINK = 'inline-flex items-center gap-0.5 text-muted-foreground underline decoration-foreground/30 underline-offset-[3px] hover:text-foreground hover:decoration-current'
 
-export function PaperCard({ paper, date }: { paper: PaperView; date: string }) {
+export function PaperCard({ paper, date, showTopics = true }: { paper: PaperView; date: string; showTopics?: boolean }) {
   const abs = prefs.value.abs
   const [open, setOpen] = useState(false)
   const [authorsOpen, setAuthorsOpen] = useState(false)
@@ -17,7 +17,12 @@ export function PaperCard({ paper, date }: { paper: PaperView; date: string }) {
 
   return (
     <article class="rounded-xl border border-border bg-card px-[22px] pb-3.5 pt-[18px] max-[760px]:px-4 max-[760px]:pb-3 max-[760px]:pt-[15px]" data-id={paper.id}>
-      {paper.kind === 'cross' && (
+      {showTopics && paper.topicLabels.length > 0 && (
+        <div class="mb-2 flex flex-wrap gap-1.5">
+          {paper.topicLabels.map((label) => <span key={label} class="inline-flex h-[22px] items-center rounded-full border border-border px-[9px] text-xs text-muted-foreground">{label}</span>)}
+        </div>
+      )}
+      {!showTopics && paper.kind === 'cross' && (
         <div class="mb-2 flex flex-wrap gap-1.5">
           <span class="inline-flex h-[22px] items-center rounded-full border border-border px-[9px] text-xs text-muted-foreground">cross-list</span>
           <span class="inline-flex h-[22px] items-center rounded-full border border-border px-[9px] font-mono text-xs text-muted-foreground">{paper.primary}</span>

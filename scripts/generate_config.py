@@ -94,7 +94,10 @@ def main() -> int:
         print("已取消。")
         return 1
 
-    arxiv_categories = prompt_list("arXiv 类别列表", default=["cs.AI", "cs.CV"])
+    arxiv_categories = prompt_list(
+        "arXiv 抓取来源类别列表",
+        default=["cs.AI", "cs.CL", "cs.LG", "cs.MA", "cs.SI", "cs.DB", "cs.DC", "cs.NI"],
+    )
     max_results = prompt_int("每个类别最多保留多少篇新提交 (0 表示不限)", default=0)
     cross_lists = prompt_list("哪些类别也收 cross-list (留空表示都收)", default=[])
 
@@ -131,6 +134,18 @@ def main() -> int:
             "max_results_per_category": max_results,
             "include_cross_lists": cross_lists or True,
         },
+        "topic_keywords": {
+            "llm": ["LLM", "LLMs", "large language model", "large language models", "foundation model", "foundation models"],
+            "agent": ["agent", "agents", "AI agent", "AI agents", "LLM agent", "multi-agent", "multiagent", "agentic"],
+            "graph": ["graph neural network", "graph neural networks", "GNN", "GNNs", "graph learning", "graph representation learning", "graph mining", "graph anomaly detection", "dynamic graph", "temporal graph", "heterogeneous graph", "hypergraph", "network embedding", "graph-based scheduling", "topology-aware scheduling", "knowledge graph", "graph reasoning"],
+        },
+        "topics": [
+            {"id": "llm", "name": "LLM", "require": ["llm"]},
+            {"id": "agent", "name": "Agent", "require": ["agent"]},
+            {"id": "graph", "name": "Graph", "require": ["graph"]},
+            {"id": "graph_llm", "name": "Graph + LLM", "require": ["graph", "llm"]},
+            {"id": "graph_agent", "name": "Graph + Agent", "require": ["graph", "agent"]},
+        ],
         "gpt": {
             "api_key": api_key,
             "base_url": base_url,

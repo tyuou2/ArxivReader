@@ -1,5 +1,5 @@
 import { anchorOf, categoryName } from './categories'
-import type { DailyFile, Kind, Paper } from './types'
+import type { DailyFile, Kind, Paper, TopicSummary } from './types'
 
 export interface PaperView {
   id: string
@@ -17,6 +17,8 @@ export interface PaperView {
   hjfyUrl: string
   /** 搜索用：标题、作者、摘要、Comments 拼起来转小写 */
   haystack: string
+  topicIds: string[]
+  topicLabels: string[]
 }
 
 export interface CategoryView {
@@ -49,6 +51,8 @@ function toView(p: Paper): PaperView {
     pdfUrl: p.pdf_url || `https://arxiv.org/pdf/${id}`,
     htmlUrl: `https://arxiv.org/html/${id}`,
     hjfyUrl: p.hjfy_url ?? '',
+    topicIds: p.matched_topics ?? [],
+    topicLabels: p.topic_labels ?? [],
     haystack: ''
   }
   view.haystack = [id, view.title, view.titleZh, view.authors, view.abstract, view.abstractZh, view.comments]
@@ -57,9 +61,22 @@ function toView(p: Paper): PaperView {
   return view
 }
 
+export interface TopicDailyView {
+  papers: PaperView[]
+  topics: TopicSummary[]
+}
+
+/** 自定义主题视图：一篇论文只显示一次，主题标签可同时属于多个方向。 */
+export function buildTopicDaily(file: DailyFile): TopicDailyView {
+  return {
+    papers: (file.papers ?? []).map(toView),
+    topics: file.topics ?? []
+  }
+}
+
 /** 每个分类拆成新提交和 cross-list 两组，保持列表页上的顺序 */
 export function buildDaily(file: DailyFile): CategoryView[] {
-  return Object.entries(file.papers_by_category).map(([code, papers]) => {
+  return Object.entries(file.papers_by_category ?? {}).map(([code, papers]) => {
     const all = papers.map(toView)
     return {
       code,

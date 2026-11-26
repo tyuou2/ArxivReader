@@ -26,6 +26,15 @@ class ArxivConfig:
 
 
 @dataclass
+class TopicConfig:
+    """页面展示的自定义研究主题；require 中每个概念组都必须命中。"""
+
+    id: str
+    name: str
+    require: List[str] = field(default_factory=list)
+
+
+@dataclass
 class GPTConfig:
     """GPT 翻译配置"""
 
@@ -94,6 +103,8 @@ class Config:
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     misc: MiscConfig = field(default_factory=MiscConfig)
+    topic_keywords: Dict[str, List[str]] = field(default_factory=dict)
+    topics: List[TopicConfig] = field(default_factory=list)
 
     @classmethod
     def from_yaml(cls, config_path: str, validate: bool = True) -> "Config":
@@ -126,6 +137,20 @@ class Config:
         config.logging = load_section(LoggingConfig, config_data.get("logging", {}))
         config.schedule = load_section(ScheduleConfig, config_data.get("schedule", {}))
         config.misc = load_section(MiscConfig, config_data.get("misc", {}))
+        config.topic_keywords = {
+            str(key): [str(term) for term in terms if str(term).strip()]
+            for key, terms in (config_data.get("topic_keywords") or {}).items()
+            if isinstance(terms, list)
+        }
+        config.topics = [
+            TopicConfig(
+                id=str(item.get("id", "")).strip(),
+                name=str(item.get("name", "")).strip(),
+                require=[str(key).strip() for key in item.get("require", [])],
+            )
+            for item in (config_data.get("topics") or [])
+            if isinstance(item, dict)
+        ]
 
         if validate:
             config.validate()
@@ -145,6 +170,22 @@ class Config:
 
         if self.schedule.poll_interval_minutes < 1:
             errors.append("poll_interval_minutes 至少是 1")
+
+        topic_ids = [topic.id for topic in self.topics]
+        if len(topic_ids) != len(set(topic_ids)):
+            errors.append("topics 中的 id 不能重复")
+        if any(not topic.id or not topic.name or not topic.require for topic in self.topics):
+            errors.append("每个 topic 都需要填写 id、name 和至少一个 require 概念组")
+        known_groups = set(self.topic_keywords)
+        for topic in self.topics:
+            missing = set(topic.require) - known_groups
+            if missing:
+                errors.append(
+                    f"topic {topic.id} 引用了未定义的 topic_keywords: {', '.join(sorted(missing))}"
+                )
+        for group, terms in self.topic_keywords.items():
+            if not terms:
+                errors.append(f"topic_keywords.{group} 至少要有一个关键词")
 
         # 验证 GPT 配置
         if not self.gpt.api_key or self.gpt.api_key == "your_openai_api_key_here":

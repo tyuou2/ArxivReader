@@ -3,16 +3,16 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { fetchDaily, fetchDates, NotFound } from '../lib/api'
 import { dateFromPath, weekdayOf } from '../lib/dates'
 import { loadMath } from '../lib/math'
-import { matchCount, prefs, query } from '../lib/store'
-import { buildDaily, matches, searchTerms, type CategoryView } from '../lib/view'
+import { matchCount, query } from '../lib/store'
+import { buildTopicDaily, matches, searchTerms, type PaperView } from '../lib/view'
+import type { TopicSummary } from '../lib/types'
 import { Calendar } from './Calendar'
-import { CategorySection } from './CategorySection'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
 import { Shell } from './Shell'
-import { Toc, type TocItem } from './Toc'
+import { TopicSection } from './TopicSection'
 
-type Load = { state: 'loading' } | { state: 'missing' } | { state: 'error'; message: string } | { state: 'ok'; cats: CategoryView[] }
+type Load = { state: 'loading' } | { state: 'missing' } | { state: 'error'; message: string } | { state: 'ok'; papers: PaperView[]; topics: TopicSummary[] }
 
 function NavButton({ to, icon, label }: { to: string | null; icon: 'left' | 'right'; label: string }) {
   const cls = 'inline-grid size-[34px] place-items-center rounded-lg border border-border bg-card'
@@ -34,6 +34,7 @@ export function DailyApp() {
   const [date, setDate] = useState<string | null>(null)
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [dates, setDates] = useState<string[]>([])
+  const [selectedTopic, setSelectedTopic] = useState('all')
   const [calOpen, setCalOpen] = useState(false)
   const dateBtn = useRef<HTMLButtonElement>(null)
 
@@ -45,44 +46,29 @@ export function DailyApp() {
     if (!date) return setLoad({ state: 'missing' })
     // KaTeX 和数据一起取，卡片出来时公式已经排好，版面不会再变（目录的落点靠它）；KaTeX 加载失败就显示公式原文
     Promise.all([fetchDaily(date), loadMath().catch(() => {})]).then(
-      ([file]) => setLoad({ state: 'ok', cats: buildDaily(file) }),
+      ([file]) => setLoad({ state: 'ok', ...buildTopicDaily(file) }),
       (err) => setLoad(err instanceof NotFound ? { state: 'missing' } : { state: 'error', message: String(err.message ?? err) })
     )
     fetchDates().then(setDates, () => setDates([]))
   }, [date])
 
-  // 数据出来以后，带着 #分类 打开的要跳过去
+  // 数据出来以后，带着 #papers 打开的要跳过去
   useEffect(() => {
     if (load.state !== 'ok' || !window.location.hash) return
     document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView()
   }, [load.state])
 
-  const scope = prefs.value.scope
   const terms = searchTerms(query.value)
 
   const shown = useMemo(() => {
     if (load.state !== 'ok') return []
-    return load.cats.map((cat) => ({
-      cat,
-      news: terms.length ? cat.new.filter((p) => matches(p, terms)) : cat.new,
-      crosses: terms.length ? cat.cross.filter((p) => matches(p, terms)) : cat.cross
-    }))
-  }, [load, query.value])
+    return load.papers.filter((p) => (selectedTopic === 'all' || p.topicIds.includes(selectedTopic)) && (!terms.length || matches(p, terms)))
+  }, [load, query.value, selectedTopic])
 
-  const totals = shown.reduce((t, s) => ({ new: t.new + s.news.length, cross: t.cross + s.crosses.length }), { new: 0, cross: 0 })
-  const inScope = (scope !== 'cross' ? totals.new : 0) + (scope !== 'primary' ? totals.cross : 0)
+  const inScope = shown.length
   useEffect(() => {
     matchCount.value = inScope
   }, [inScope])
-
-  const toc: TocItem[] = useMemo(() => {
-    const items: TocItem[] = []
-    for (const s of shown) {
-      items.push({ id: s.cat.anchor, label: s.cat.code, count: scope === 'cross' ? s.crosses.length : s.news.length })
-      if (scope === 'all' && s.cat.cross.length) items.push({ id: `${s.cat.anchor}-cross`, label: 'cross-list', count: s.crosses.length, sub: true })
-    }
-    return items
-  }, [shown, scope])
 
   const day = date ?? ''
   const i = dates.indexOf(day)
@@ -116,24 +102,20 @@ export function DailyApp() {
         {load.state === 'ok' && (
           <>
             <div class="mt-3 flex flex-wrap gap-x-[18px] gap-y-1.5 text-sm text-faint">
-              {scope !== 'cross' && (
-                <span>
-                  新提交 <b class="font-semibold tabular-nums text-foreground">{totals.new}</b>
-                </span>
-              )}
-              {scope !== 'primary' && (
-                <span>
-                  cross-list <b class="font-semibold tabular-nums text-foreground">{totals.cross}</b>
-                </span>
-              )}
+              <span>匹配论文 <b class="font-semibold tabular-nums text-foreground">{load.papers.length}</b></span>
+              <span>当前显示 <b class="font-semibold tabular-nums text-foreground">{shown.length}</b></span>
             </div>
             <hr class="mt-[22px] w-[34%] border-0 border-t border-border" />
-            {shown.map((s) => (
-              <CategorySection key={s.cat.code} cat={s.cat} news={s.news} crosses={s.crosses} scope={scope} date={day} />
-            ))}
-            <div class="absolute bottom-0 left-[calc(100%+48px)] top-0 hidden w-[176px] min-[1280px]:block">
-              <Toc items={toc} />
+            <div class="mt-6 flex flex-wrap gap-2" aria-label="研究主题">
+              {[{ id: 'all', name: '全部主题', count: load.papers.length }, ...load.topics].map((topic) => (
+                <button key={topic.id} type="button" onClick={() => setSelectedTopic(topic.id)} aria-pressed={selectedTopic === topic.id}
+                  class={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${selectedTopic === topic.id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:bg-secondary'}`}>
+                  {topic.name}<span class="ml-2 tabular-nums opacity-70">{topic.count}</span>
+                </button>
+              ))}
             </div>
+            <TopicSection papers={shown} date={day} />
+            {shown.length === 0 && <p class="mt-8 text-muted-foreground">没有匹配的论文</p>}
           </>
         )}
         {load.state === 'missing' && <p class="mt-10 text-muted-foreground">没有 {day || '这一天'} 的数据</p>}

@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from .config import Config
 
-DAILY_FORMAT = 2
+DAILY_FORMAT = 3
 
 
 @dataclass
@@ -46,6 +46,7 @@ class PaperData:
     journal_ref: Optional[str] = None
     primary_category: Optional[str] = None
     announced: Optional[str] = None  # 第一次出现在列表里的公告日期
+    matched_topics: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.fetched_at is None:

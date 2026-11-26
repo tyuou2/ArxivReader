@@ -13,6 +13,7 @@ from .arxiv_fetcher import ArxivFetcher, FetchResult
 from .config import Config
 from .listing import ListingEntry
 from .storage import DailyListing, PaperData, PaperStorage
+from .topics import match_topics
 from .translator import GPTTranslator
 
 _NORM_RE = re.compile(r"https?://\S+|this https? url|[^a-z0-9]+")
@@ -88,6 +89,12 @@ class Pipeline:
             paper.journal_ref = entry.journal_ref or paper.journal_ref
             paper.primary_category = entry.primary_category or paper.primary_category
             paper.announced = paper.announced or date
+        paper.matched_topics = match_topics(
+            paper.title,
+            paper.abstract,
+            self.config.topic_keywords,
+            self.config.topics,
+        )
         self.storage.save_paper(paper)
         return paper
 
@@ -167,9 +174,25 @@ class Pipeline:
         listing.status["fetched_at"] = self._now()
         listing.status["source"] = getattr(fetched, "source", "listing")
         self.storage.save_daily(listing)
-        papers = listing.unique_papers()
+        candidates = listing.unique_papers()
+        papers = (
+            [paper for paper in candidates if paper.matched_topics]
+            if self.config.topics
+            else candidates
+        )
+        result["candidate_papers"] = len(candidates)
         result["papers"] = len(papers)
-        self.logger.info(f"{date}: 共 {len(papers)} 篇（各分类 {listing.counts()}）")
+        if self.config.topics:
+            counts = {
+                topic.id: sum(topic.id in paper.matched_topics for paper in papers)
+                for topic in self.config.topics
+            }
+            listing.status["topic_counts"] = counts
+            self.logger.info(
+                f"{date}: 抓取候选 {len(candidates)} 篇，匹配主题 {len(papers)} 篇；主题计数 {counts}"
+            )
+        else:
+            self.logger.info(f"{date}: 共 {len(papers)} 篇（各分类 {listing.counts()}）")
 
         if self.use_llm and self.translator is not None:
             todo = [p for p in papers if not p.is_translated()]

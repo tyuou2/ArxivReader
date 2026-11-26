@@ -1,6 +1,6 @@
 // 设置：每日页有范围、摘要；首页有归档每页几天；两边都有主题
 import type { ComponentChildren } from 'preact'
-import { PAGE_SIZES, prefs, setPref, type AbsMode, type Mode, type Scope } from '../lib/store'
+import { PAGE_SIZES, prefs, setPref, type AbsMode, type Mode } from '../lib/store'
 import { Seg } from './ui'
 
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
@@ -18,9 +18,6 @@ export function Settings({ daily }: { daily: boolean }) {
     <div class="px-4 py-3.5">
       {daily && (
         <>
-          <Field label="范围">
-            <Seg<Scope> value={p.scope} onChange={(v) => setPref('scope', v)} options={[['primary', '主领域'], ['cross', 'cross-list'], ['all', '全部']]} />
-          </Field>
           <Field label="摘要">
             <Seg<AbsMode> value={p.abs} onChange={(v) => setPref('abs', v)} options={[['both', '双语'], ['zh', '中文'], ['en', '英文'], ['none', '不显示']]} />
           </Field>

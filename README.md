@@ -36,7 +36,7 @@ pip install -e .
 
 ### 3. 配置
 
-编辑 `config/config.yaml`，填入必要的配置信息，以下是一个参考：
+复制 `config/config.example.yaml` 为 `config/config.yaml`，填入模型 API 凭据并调整抓取来源和主题。`arxiv.categories` 是从 arXiv 抓取的官方来源分类；`topic_keywords` 定义可复用的关键词组，`topics` 定义页面显示的研究方向。主题的 `require` 中每个关键词组都必须命中，组内任意一个关键词命中即可，因此可自由新增、改名或组合主题。
 
 ```yaml
 # arXiv Reader 配置文件
@@ -49,16 +49,31 @@ arxiv:
   # cs.RO (机器人), stat.ML (统计机器学习), physics.data-an (数据分析)
   categories:
     - "cs.AI"
-    - "cs.CV"
-    - "cs.RO"
-    # - "cs.CL"
-    # - "cs.LG"
+    - "cs.CL"
+    - "cs.LG"
+    - "cs.MA"
+    - "cs.SI"
+    - "cs.DB"
+    - "cs.DC"
+    - "cs.NI"
   
   # 每个分类最多保留多少篇新提交，0 表示不限（超过的会丢掉，并在日志里警告）
   max_results_per_category: 0
 
   # 是否也收 cross-list：true 全收，false 不收，或者写分类列表，比如 ["cs.RO"]
-  include_cross_lists: ["cs.RO"]
+  include_cross_lists: true
+
+# 关键词组（同组命中任意一个即可）和自定义展示主题（require 的组必须全部命中）
+topic_keywords:
+  llm: [LLM, LLMs, "large language model", "foundation model"]
+  agent: [agent, agents, "AI agent", "multi-agent", agentic]
+  graph: ["graph neural network", GNN, "graph learning", "graph mining", "dynamic graph", hypergraph, "network embedding", "graph-based scheduling", "topology-aware scheduling"]
+topics:
+  - {id: llm, name: LLM, require: [llm]}
+  - {id: agent, name: Agent, require: [agent]}
+  - {id: graph, name: Graph, require: [graph]}
+  - {id: graph_llm, name: "Graph + LLM", require: [graph, llm]}
+  - {id: graph_agent, name: "Graph + Agent", require: [graph, agent]}
 
 # GPT 翻译配置
 gpt:
@@ -184,7 +199,7 @@ python arxiv_web.py --reload              # 开发模式 (自动重载)
 - **后端** `src/arxiv_reader/web_server.py`：FastAPI，只出 JSON（下表），只读 `storage` 和 `logging` 配置，不需要 GPT 的凭据。
 - **前端** `web/`：Astro + Preact + Tailwind，和博客 axi404.top 同一套技术和样式（Century Gothic、单色）。构建出来是静态文件，由 nginx 直接发；页面打开以后从 `/api` 取数据。
   - 首页：最新一期、统计、按月的归档。
-  - 每日页 `/daily/<日期>`：按分类列出新提交和 cross-list，右边是目录；日历选日期，设置里切换范围（主领域、cross-list、全部）、摘要显示方式和主题；搜索（按 `/`）；收藏存在浏览器里，可以复制 ID。所有日期共用一个页面 `daily/index.html`，日期从地址里读。
+  - 每日页 `/daily/<日期>`：按配置中的研究主题筛选论文，同一篇论文只显示一次，并标注命中的主题；日历选日期，设置里切换摘要显示方式和主题；搜索（按 `/`）；收藏存在浏览器里，可以复制 ID。所有日期共用一个页面 `daily/index.html`，日期从地址里读。
   - 标题、摘要、Comments 里的 LaTeX：公式用 KaTeX 排（`$…$`、`$$…$$`、`\(…\)`、`\[…\]`，哪些 `$` 配成一对和 arXiv 列表页上的 MathJax 一样），`\textbf`、`\emph`、`\href` 这类排成对应的样子，排不了的公式显示原文；复制带公式的文字时得到 LaTeX 原文。存下来的中文翻译里，公式的反斜杠常被 JSON 吃掉（`\times` 里的 `\t` 成了制表符），显示前补回去。代码在 `web/src/lib/tex.ts`、`math.ts`。
 
 ### API
@@ -193,9 +208,9 @@ python arxiv_web.py --reload              # 开发模式 (自动重载)
 |------|------|
 | `GET /api/dates` | 所有有数据的日期，新的在前 |
 | `GET /api/overview` | 首页用：每一天的统计（还没算好的是 `null`）、天数和论文数、访问量 |
-| `GET /api/daily/{date}` | 某一天的数据（原样返回当天的文件）；可加 `?category=cs.RO`、`?kind=new` 或 `?kind=cross` 过滤 |
+| `GET /api/daily/{date}` | 默认返回去重后的主题论文视图；可加 `?topic=graph_llm` 筛选主题。旧的 `?category=cs.RO`、`?kind=new` 或 `?kind=cross` 查询仍保留 |
 | `GET /api/paper/{arxiv_id}` | 单篇论文 |
-| `GET /api/search?q=keyword&days=7` | 在最近几天的标题和摘要里搜 |
+| `GET /api/search?q=keyword&days=7` | 在最近几天匹配自定义主题的论文标题和摘要里搜索 |
 | `GET /api/stats` | 存储的统计 |
 | `GET /api/traffic` | 访问统计 |
 | `POST /api/visit` | 记一次页面访问（网页打开时调用） |
@@ -251,12 +266,12 @@ data/
 └── web_summary_cache.json  # 首页统计的缓存，删掉会自动重建
 ```
 
-每日汇总（`"format": 2`，2026-11 起）在旧格式的基础上多了这些字段；旧格式的文件照样能读，都当作新提交、已处理完：
+每日汇总（`"format": 3`）在保留每个来源分类及 cross-list 标记的基础上，为论文增加了 `matched_topics`；旧格式文件仍可读取，Web API 会按当前配置即时计算主题标签：
 
 ```json
 {
   "date": "2026-11-03",
-  "format": 2,
+  "format": 3,
   "counts": {"cs.RO": {"new": 129, "cross": 20}},
   "header_counts": {"cs.RO": {"new": 129, "cross": 20, "replace": 69}},
   "status": {"fetched_at": "...", "translated_at": "...", "done_at": "..."},

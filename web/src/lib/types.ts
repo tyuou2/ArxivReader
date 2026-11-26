@@ -16,12 +16,26 @@ export interface Paper {
   hjfy_url?: string | null
   /** 这篇在当前分类里是新提交还是 cross-list；2026-11 以前的文件没有这个字段，都是新提交 */
   kind?: Kind
+  matched_topics?: string[]
+  topic_labels?: string[]
 }
 
 export interface DailyFile {
   date: string
   format?: number
-  papers_by_category: Record<string, Paper[]>
+  papers?: Paper[]
+  topics?: TopicSummary[]
+  total_papers?: number
+  summary?: DaySummary
+  selected_topic?: string | null
+  papers_by_category?: Record<string, Paper[]>
+}
+
+export interface TopicSummary {
+  id: string
+  name: string
+  count: number
+  translated: number
 }
 
 export interface CategorySummary {
@@ -33,10 +47,8 @@ export interface CategorySummary {
 
 export interface DaySummary {
   total: number
-  new: number
-  cross: number
   translated: number
-  categories: CategorySummary[]
+  topics: TopicSummary[]
 }
 
 export interface Overview {
