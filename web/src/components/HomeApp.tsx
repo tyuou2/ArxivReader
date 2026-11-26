@@ -155,9 +155,11 @@ export function HomeApp() {
                       <span class="tabular-nums group-hover:underline group-hover:underline-offset-[3px]">{d.date}</span>
                       <span class="w-[2.4em] text-sm text-faint">{weekdayOf(d.date)}</span>
                       <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm text-muted-foreground max-[760px]:hidden">
-                        {d.summary?.topics.filter((topic) => topic.count > 0).map((topic) => (
+                        {d.summary?.topics.map((topic) => (
                           <span key={topic.id} class="mr-3.5">
-                            <span class="mr-1.5 text-faint">{topic.name}</span>
+                            <span class="mr-1.5 text-faint">
+                              {topic.id === 'graph_llm' ? 'G+L' : topic.id === 'graph_agent' ? 'G+A' : topic.name}
+                            </span>
                             {topic.count}
                           </span>
                         ))}
