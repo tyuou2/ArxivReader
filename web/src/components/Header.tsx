@@ -91,10 +91,10 @@ export function Header({ daily, onOpenSaved }: { daily: boolean; onOpenSaved: ()
               </span>
             )}
           </IconButton>
-          <Popover anchor={setBtn} open={setOpen} onClose={() => setSetOpen(false)} label="设置">
-            <Settings daily={daily} />
-          </Popover>
         </div>
+        <Popover anchor={setBtn} open={setOpen} onClose={() => setSetOpen(false)} label="设置">
+          <Settings daily={daily} />
+        </Popover>
       </div>
     </header>
   )
