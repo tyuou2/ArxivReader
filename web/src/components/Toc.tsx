@@ -11,7 +11,7 @@ export interface TocItem {
 const LINE = 110 // 顶栏下面那条线：一块的顶边过了这条线，就算看到它了
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function Toc({ items }: { items: TocItem[] }) {
+export function Toc({ items, class: cls }: { items: TocItem[]; class?: string }) {
   const [cur, setCur] = useState(0)
   const [ind, setInd] = useState<{ y: number; h: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -80,7 +80,7 @@ export function Toc({ items }: { items: TocItem[] }) {
   }
 
   return (
-    <nav aria-label="目录" class="sticky top-[110px] mt-[30px] max-h-[calc(100vh-150px)] overflow-y-auto [scrollbar-width:none]">
+    <nav aria-label="目录" class={cls ?? 'sticky top-[110px] mt-[30px] max-h-[calc(100vh-150px)] overflow-y-auto [scrollbar-width:none]'}>
       <div ref={list} class="relative flex flex-col border-l border-border pl-3.5">
         {ind && (
           <span

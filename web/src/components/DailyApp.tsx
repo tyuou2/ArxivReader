@@ -10,7 +10,9 @@ import { Calendar } from './Calendar'
 import { Icon } from './Icon'
 import { Popover } from './Popover'
 import { Shell } from './Shell'
-import { TopicSection } from './TopicSection'
+import { TopicSection, topicAnchor } from './TopicSection'
+import { Toc } from './Toc'
+import tocCss from './DailyToc.module.css'
 
 type Load = { state: 'loading' } | { state: 'missing' } | { state: 'error'; message: string } | { state: 'ok'; papers: PaperView[]; topics: TopicSummary[] }
 
@@ -34,7 +36,6 @@ export function DailyApp() {
   const [date, setDate] = useState<string | null>(null)
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [dates, setDates] = useState<string[]>([])
-  const [selectedTopic, setSelectedTopic] = useState('all')
   const [calOpen, setCalOpen] = useState(false)
   const dateBtn = useRef<HTMLButtonElement>(null)
 
@@ -62,10 +63,13 @@ export function DailyApp() {
 
   const shown = useMemo(() => {
     if (load.state !== 'ok') return []
-    return load.papers.filter((p) => (selectedTopic === 'all' || p.topicIds.includes(selectedTopic)) && (!terms.length || matches(p, terms)))
-  }, [load, query.value, selectedTopic])
+    return load.papers.filter((p) => (!terms.length || matches(p, terms)))
+  }, [load, query.value])
 
   const inScope = shown.length
+  const tocItems = useMemo(() => load.state === 'ok' ? load.topics.map((topic) => ({
+    id: topicAnchor(topic.id), label: topic.name, count: shown.filter((p) => p.topicIds.includes(topic.id)).length
+  })).filter((topic) => topic.count > 0) : [], [load, shown])
   useEffect(() => {
     matchCount.value = inScope
   }, [inScope])
@@ -106,16 +110,8 @@ export function DailyApp() {
               <span>当前显示 <b class="font-semibold tabular-nums text-foreground">{shown.length}</b></span>
             </div>
             <hr class="mt-[22px] w-[34%] border-0 border-t border-border" />
-            <div class="mt-6 flex flex-wrap gap-2" aria-label="研究主题">
-              {[{ id: 'all', name: '全部主题', count: load.papers.length }, ...load.topics].map((topic) => (
-                <button key={topic.id} type="button" onClick={() => setSelectedTopic(topic.id)} aria-pressed={selectedTopic === topic.id}
-                  class={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${selectedTopic === topic.id ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:bg-secondary'}`}>
-                  {topic.name}<span class="ml-2 tabular-nums opacity-70">{topic.count}</span>
-                </button>
-              ))}
-            </div>
-            <TopicSection papers={shown} date={day} />
-            {shown.length === 0 && <p class="mt-8 text-muted-foreground">没有匹配的论文</p>}
+            {tocItems.length > 0 && <Toc items={tocItems} class={tocCss.toc} />}
+            <TopicSection papers={shown} topics={load.topics} date={day} />
           </>
         )}
         {load.state === 'missing' && <p class="mt-10 text-muted-foreground">没有 {day || '这一天'} 的数据</p>}
