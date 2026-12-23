@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily ArxivReader website update
+
+[Timer]
+OnCalendar=*-*-* 05:00:00
+Persistent=true
+Unit=arxivreader-web-deploy.service
+
+[Install]
+WantedBy=timers.target

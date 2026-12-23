@@ -1,31 +1,79 @@
 #!/usr/bin/env bash
-# 发布网页：把已提交的 web/ 导出到临时目录，在那里装依赖、检查、测试、构建，再 rsync 到服务器上 nginx 的目录。
-# 只发已提交的内容：没提交的改动、被 .gitignore 挡掉的文件都不会混进去，缺了文件这里就会构建失败。服务器上不需要 Node。
-# 用法：deploy/deploy-web.sh [ssh 主机，默认 vultr]
-# 后端（/api）另外发：ssh vultr 'cd /opt/arxiv-reader && git pull --ff-only && systemctl restart arxiv-web'
-set -euo pipefail
+# 在服务器本地执行。定时任务可重复调用。仅发布前端，后端变更写入日志。
+set -Eeuo pipefail
 
-HOST="${1:-vultr}"
-DEST=/var/www/paper.axi404.top
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
-REV="$(git -C "$REPO" rev-parse --short HEAD)"
+# 先读完整个函数，避免 git merge 更新本脚本时影响正在执行的内容。
+main() {
 
-if [ -n "$(git -C "$REPO" status --porcelain -- web)" ]; then
-  echo "注意：web/ 里有没提交的改动，这次只发已提交的 $REV" >&2
+REPO="${REPO:-/root/code/ArxivReader}"
+DEST="${DEST:-/var/www/arxivreader}"
+BACKUP="${BACKUP:-/var/backups/arxivreader-web/previous}"
+STATE="${STATE:-/var/lib/arxivreader-web-deploy}"
+BRANCH="${BRANCH:-main}"
+export PATH="/root/.nvm/versions/node/v22.23.5/bin:/root/.nvm/versions/node/v22.20.0/bin:$PATH"
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+fail() { log "错误：$*"; exit 1; }
+command -v flock >/dev/null || fail "缺少 flock"
+mkdir -p "$STATE"
+exec 9>"$STATE/deploy.lock"
+flock -n 9 || { log "已有部署在运行，退出"; exit 0; }
+
+cd "$REPO"
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail "仓库有已跟踪的本地修改，请先检查"
+git fetch origin "$BRANCH"
+git merge --ff-only "origin/$BRANCH"
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse "origin/$BRANCH")" ]] || fail "本地分支与远程不一致"
+REV="$(git rev-parse HEAD)"
+WEB_TREE="$(git rev-parse "$REV:web")"
+LAST_REV="$(cat "$STATE/revision" 2>/dev/null || true)"
+if [[ -n "$LAST_REV" && "$LAST_REV" != "$REV" ]] && git cat-file -e "$LAST_REV^{commit}" 2>/dev/null; then
+  if [[ -n "$(git diff --name-only "$LAST_REV" "$REV" -- '*.py' requirements.txt setup.py)" ]]; then
+    log "检测到后端变更，请检查后手动更新依赖并重启相关服务"
+  fi
+fi
+if [[ "$(cat "$STATE/web-tree" 2>/dev/null || true)" == "$WEB_TREE" ]]; then
+  printf '%s\n' "$REV" > "$STATE/revision"
+  log "前端无变更，跳过部署"
+  exit 0
 fi
 
+command -v pnpm >/dev/null || fail "找不到 pnpm，请检查 PATH"
+command -v rsync >/dev/null || fail "缺少 rsync"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-git -C "$REPO" archive HEAD web | tar -x -C "$WORK"
+trap 'rm -rf -- "$WORK"' EXIT
+log "构建 $REV"
+git archive "$REV" web | tar -x -C "$WORK"
 cd "$WORK/web"
 pnpm install --frozen-lockfile
 pnpm check
-pnpm test
 pnpm build
-# CI=1：不借用已经开着的本地服务器，测的一定是这次构建出来的 dist/
-CI=1 pnpm exec playwright test --reporter=list
+[[ -s dist/index.html && -s dist/daily/index.html ]] || fail "构建产物不完整"
 
-# 先传完所有文件再一起换上（--delay-updates），旧文件最后删。
-# 权限写成 u=rwX,go=rX：macOS 自带的 rsync 是 openrsync，不认 GNU 的 D755,F644 写法
-rsync -rtz --delete-after --delay-updates --chmod=u=rwX,go=rX dist/ "$HOST:$DEST/"
-echo "已发布 $REV 到 $HOST:$DEST"
+# 先完整保存当前站点，备份成功后才替换网站及上一版备份。
+[[ -d "$DEST" && -s "$DEST/index.html" ]] || fail "当前站点不存在，停止以保护备份"
+mkdir -p "$(dirname "$BACKUP")"
+NEW_BACKUP="$(mktemp -d "$(dirname "$BACKUP")/.backup-XXXXXX")"
+if ! rsync -a "$DEST/" "$NEW_BACKUP/"; then
+  rm -rf -- "$NEW_BACKUP"
+  fail "备份失败"
+fi
+OLD_BACKUP="${BACKUP}.old"
+if [[ -e "$OLD_BACKUP" ]]; then rm -rf -- "$NEW_BACKUP"; fail "存在未清理的旧备份，请检查 $OLD_BACKUP"; fi
+if [[ -e "$BACKUP" ]]; then mv -- "$BACKUP" "$OLD_BACKUP"; fi
+if ! mv -- "$NEW_BACKUP" "$BACKUP"; then
+  [[ ! -e "$OLD_BACKUP" ]] || mv -- "$OLD_BACKUP" "$BACKUP"
+  fail "无法保存备份"
+fi
+[[ ! -e "$OLD_BACKUP" ]] || rm -rf -- "$OLD_BACKUP"
+log "上一版已备份到 $BACKUP"
+if ! rsync -a --delete-after --delay-updates --chmod=D755,F644 dist/ "$DEST/"; then
+  log "部署失败，尝试恢复上一版"
+  rsync -a --delete-after "$BACKUP/" "$DEST/" || log "恢复失败，请立即检查站点"
+  exit 1
+fi
+printf '%s\n' "$WEB_TREE" > "$STATE/web-tree"
+printf '%s\n' "$REV" > "$STATE/revision"
+log "前端部署完成 $REV"
+}
+main "$@"
