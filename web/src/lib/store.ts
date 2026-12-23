@@ -1,4 +1,5 @@
 import { effect, signal } from '@preact/signals'
+import { useLayoutEffect, useState } from 'preact/hooks'
 
 // ---- 设置：主题、摘要怎么显示、范围、首页归档每页几天；存在浏览器里 ----
 
@@ -38,6 +39,19 @@ function write(key: string, value: unknown): void {
 
 // 构建时会先在没有浏览器的环境里渲染一遍，所以这里先用默认值，打开页面以后由 initStores() 读出存下来的
 export const prefs = signal<Prefs>({ ...DEFAULT_PREFS })
+
+/** 让使用设置的组件在设置变化时重新渲染。 */
+export function usePrefs(): Prefs {
+  const [value, setValue] = useState(prefs.value)
+  useLayoutEffect(() => prefs.subscribe(setValue), [])
+  return value
+}
+
+export function usePrefsReady(): boolean {
+  const [ready, setReady] = useState(prefsReady.value)
+  useLayoutEffect(() => prefsReady.subscribe(setReady), [])
+  return ready
+}
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
   prefs.value = { ...prefs.value, [key]: value }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { fetchOverview } from '../lib/api'
 import { monthLabel, weekdayOf } from '../lib/dates'
 import { pageFromSearch, pageHref } from '../lib/pages'
-import { prefs, prefsReady } from '../lib/store'
+import { usePrefs, usePrefsReady } from '../lib/store'
 import type { Overview } from '../lib/types'
 import { Icon, type IconName } from './Icon'
 import { Pager } from './Pager'
@@ -45,7 +45,8 @@ export function HomeApp() {
     return () => window.removeEventListener('popstate', read)
   }, [])
 
-  const size = prefs.value.pageSize
+  const size = usePrefs().pageSize
+  const ready = usePrefsReady()
   const days = data?.days ?? []
   const pages = Math.max(1, Math.ceil(days.length / size))
   const cur = Math.min(page, pages)
@@ -53,8 +54,8 @@ export function HomeApp() {
   // 改了每页几天：换到原来那一页第一天所在的页。只管设置读进来以后的改动（读进来之前用的是默认值）
   const lastSize = useRef<number | null>(null)
   useEffect(() => {
-    if (!prefsReady.value) return
-    const now = prefs.value.pageSize
+    if (!ready) return
+    const now = size
     const before = lastSize.current
     lastSize.current = now
     if (before === null || before === now) return
@@ -62,15 +63,15 @@ export function HomeApp() {
     const n = Math.floor(first / now) + 1
     setPage(n)
     history.replaceState(null, '', pageHref(n))
-  }, [size, prefsReady.value])
+  }, [size, ready])
 
   // 地址里的页数超出了范围（比如 ?page=99），改成最后一页
   useEffect(() => {
-    if (data && prefsReady.value && page !== cur) {
+    if (data && ready && page !== cur) {
       setPage(cur)
       history.replaceState(null, '', pageHref(cur))
     }
-  }, [data, page, cur])
+  }, [data, page, cur, ready])
 
   const goPage = (n: number) => {
     setPage(n)

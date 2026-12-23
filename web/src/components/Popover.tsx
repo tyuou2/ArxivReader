@@ -61,7 +61,7 @@ export function Popover({
       ref={box}
       role="dialog"
       aria-label={label}
-      class={`fixed z-50 animate-[pop-in_.16s_ease_both] rounded-xl border border-border bg-card shadow-[0_10px_30px_hsl(240_10%_4%/.14)] ${cls}`}
+      class={`pointer-events-auto fixed z-50 animate-[pop-in_.16s_ease_both] rounded-xl border border-border bg-card shadow-[0_10px_30px_hsl(240_10%_4%/.14)] ${cls}`}
       style={{ top: `${pos.top}px`, left: `${pos.left}px` }}
     >
       {children}

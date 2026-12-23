@@ -1,6 +1,6 @@
 // 设置：每日页有范围、摘要；首页有归档每页几天；两边都有主题
 import type { ComponentChildren } from 'preact'
-import { PAGE_SIZES, prefs, setPref, type AbsMode, type Mode } from '../lib/store'
+import { PAGE_SIZES, usePrefs, setPref, type AbsMode, type Mode } from '../lib/store'
 import { Seg } from './ui'
 
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
@@ -13,7 +13,7 @@ function Field({ label, children }: { label: string; children: ComponentChildren
 }
 
 export function Settings({ daily }: { daily: boolean }) {
-  const p = prefs.value
+  const p = usePrefs()
   return (
     <div class="px-4 py-3.5">
       {daily && (

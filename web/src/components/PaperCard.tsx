@@ -1,6 +1,6 @@
 // 一篇论文的卡片
 import { useState } from 'preact/hooks'
-import { isSaved, prefs, toggleSaved } from '../lib/store'
+import { isSaved, usePrefs, toggleSaved } from '../lib/store'
 import type { PaperView } from '../lib/view'
 import { Icon } from './Icon'
 import { Rich } from './Rich'
@@ -8,7 +8,7 @@ import { Rich } from './Rich'
 const LINK = 'inline-flex items-center gap-0.5 text-muted-foreground underline decoration-foreground/30 underline-offset-[3px] hover:text-foreground hover:decoration-current'
 
 export function PaperCard({ paper, date, showTopics = true }: { paper: PaperView; date: string; showTopics?: boolean }) {
-  const abs = prefs.value.abs
+  const abs = usePrefs().abs
   const [open, setOpen] = useState(false)
   const [authorsOpen, setAuthorsOpen] = useState(false)
   const starred = isSaved(paper.id)
