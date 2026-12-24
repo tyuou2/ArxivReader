@@ -370,6 +370,11 @@ def _compute_matching_paper_count() -> int:
     return count
 
 
+def refresh_matching_paper_count(current_storage: PaperStorage, current_config: Config) -> int:
+    """供抓取进程在论文处理完成后主动刷新首页累计统计。"""
+    return MatchingPaperCountCache(current_storage, current_config).get()
+
+
 class MatchingPaperCountCache:
     """缓存全库主题匹配数；论文文件写入会改变目录时间戳，主题签名变化也会触发重算。"""
 
@@ -394,6 +399,19 @@ class MatchingPaperCountCache:
             stamp = self.storage.papers_dir.stat().st_mtime_ns
             if self.value is not None and self.directory_stamp == stamp:
                 return self.value
+            # 抓取服务是独立进程，会把主动刷新的结果写到同一个 JSON 缓存。
+            # API 发现论文目录变化时先读共享缓存，避免在用户请求中重复扫描。
+            try:
+                cached = json.loads(self.path.read_text(encoding="utf-8"))
+                if (
+                    cached.get("topics") == self.topic_signature
+                    and int(cached["directory_stamp"]) == stamp
+                ):
+                    self.value = int(cached["count"])
+                    self.directory_stamp = stamp
+                    return self.value
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                pass
             if not self.config.topics:
                 count = self.storage.count_papers()
             else:

@@ -80,6 +80,7 @@ class ArxivReader:
         self.logger.info("=" * 50)
         self.logger.info(f"开始处理当前的 arXiv 公告 (force={force})")
         result = self.pipeline.run(force=force)
+        self._refresh_overview_count(result)
         self.logger.info(f"处理结果: {result}")
         self.logger.info("=" * 50)
         return result
@@ -100,9 +101,21 @@ class ArxivReader:
             f"列表页卡住，用 OAI-PMH 拼出的 {date} 处理（{new_count} 篇新提交）"
         )
         result = self.pipeline.run(force=force, fetched=fetched)
+        self._refresh_overview_count(result)
         self.logger.info(f"处理结果: {result}")
         self.logger.info("=" * 50)
         return result
+
+    def _refresh_overview_count(self, result: Dict[str, Any]) -> None:
+        if not result.get("done"):
+            return
+        try:
+            from .web_server import refresh_matching_paper_count
+
+            count = refresh_matching_paper_count(self.storage, self.config)
+            self.logger.info(f"首页累计论文统计缓存已刷新: {count}")
+        except Exception:
+            self.logger.exception("刷新首页累计论文统计缓存失败")
 
 
 def main() -> int:
