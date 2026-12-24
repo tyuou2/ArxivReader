@@ -13,6 +13,7 @@ import { Shell } from './Shell'
 import { TopicSection, topicAnchor } from './TopicSection'
 import { Toc } from './Toc'
 import tocCss from './DailyToc.module.css'
+import { DailyLoading } from './LoadingState'
 
 type Load = { state: 'loading' } | { state: 'missing' } | { state: 'error'; message: string } | { state: 'ok'; papers: PaperView[]; topics: TopicSummary[] }
 
@@ -103,6 +104,7 @@ export function DailyApp() {
           <Calendar dates={dates} current={day} />
         </Popover>
 
+        {load.state === 'loading' && <DailyLoading />}
         {load.state === 'ok' && (
           <>
             <div class="mt-3 flex flex-wrap gap-x-[18px] gap-y-1.5 text-sm text-faint">

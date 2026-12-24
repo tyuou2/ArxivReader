@@ -10,6 +10,7 @@ import { Icon, type IconName } from './Icon'
 import { Pager } from './Pager'
 import { Shell } from './Shell'
 import { Card } from './ui'
+import { HomeLoading } from './LoadingState'
 
 function Block({ id, title, children }: { id?: string; title: string; children: ComponentChildren }) {
   return (
@@ -91,6 +92,7 @@ export function HomeApp() {
 
   return (
     <Shell daily={false}>
+      {!data && !error && <HomeLoading />}
       {error && <p class="mt-10 text-muted-foreground">加载失败：{error}</p>}
       {latest && (
         <Block title="最新">
