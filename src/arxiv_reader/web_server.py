@@ -31,6 +31,7 @@ storage: Optional[PaperStorage] = None
 config: Optional[Config] = None
 traffic_stats: Optional[TrafficStats] = None
 summaries: Optional["SummaryCache"] = None
+paper_count_cache: Optional["MatchingPaperCountCache"] = None
 
 
 # ---------- 每天的统计（缓存到 data/web_summary_cache.json，重启不用重算） ----------
@@ -193,12 +194,13 @@ class SummaryCache:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global storage, config, traffic_stats, summaries
+    global storage, config, traffic_stats, summaries, paper_count_cache
     config_path = getattr(app.state, "config_path", None) or "config/config.yaml"
     config = load_config(config_path, validate=False)
     storage = PaperStorage(config)
     traffic_stats = get_traffic_stats(storage.data_dir / "traffic")
     summaries = SummaryCache(storage, config)
+    paper_count_cache = MatchingPaperCountCache(storage, config)
     threading.Thread(target=summaries.warm, name="summary-warm", daemon=True).start()
     logger.info("Web API 已启动")
     yield
@@ -347,7 +349,15 @@ async def search_papers(
 
 
 def _count_matching_papers() -> int:
-    """统计 papers 目录里按当前主题配置命中的唯一论文数。"""
+    """返回按当前主题配置匹配的唯一论文数，缓存到 data 目录。"""
+    if paper_count_cache is None:
+        if not config or not config.topics:
+            return storage.count_papers()
+        return _compute_matching_paper_count()
+    return paper_count_cache.get()
+
+
+def _compute_matching_paper_count() -> int:
     if not config or not config.topics:
         return storage.count_papers()
     count = 0
@@ -358,6 +368,56 @@ def _count_matching_papers() -> int:
         ):
             count += 1
     return count
+
+
+class MatchingPaperCountCache:
+    """缓存全库主题匹配数；论文文件写入会改变目录时间戳，主题签名变化也会触发重算。"""
+
+    def __init__(self, current_storage: PaperStorage, current_config: Config):
+        self.storage = current_storage
+        self.config = current_config
+        self.path = current_storage.data_dir / "web_paper_count_cache.json"
+        self.topic_signature = _topic_signature(current_config)
+        self.lock = threading.Lock()
+        self.value: Optional[int] = None
+        self.directory_stamp: Optional[int] = None
+        try:
+            cached = json.loads(self.path.read_text(encoding="utf-8"))
+            if cached.get("topics") == self.topic_signature:
+                self.value = int(cached["count"])
+                self.directory_stamp = int(cached["directory_stamp"])
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            pass
+
+    def get(self) -> int:
+        with self.lock:
+            stamp = self.storage.papers_dir.stat().st_mtime_ns
+            if self.value is not None and self.directory_stamp == stamp:
+                return self.value
+            if not self.config.topics:
+                count = self.storage.count_papers()
+            else:
+                count = 0
+                for path in self.storage.papers_dir.glob("*.json"):
+                    paper = self.storage.load_paper(path.stem)
+                    if paper and match_topics(
+                        paper.title, paper.abstract,
+                        self.config.topic_keywords, self.config.topics,
+                    ):
+                        count += 1
+            # 扫描中可能有论文原子写入，缓存使用完成扫描后的目录时间戳。
+            stamp = self.storage.papers_dir.stat().st_mtime_ns
+            self.value = count
+            self.directory_stamp = stamp
+            try:
+                atomic_write_json(self.path, {
+                    "topics": self.topic_signature,
+                    "directory_stamp": stamp,
+                    "count": count,
+                })
+            except OSError as exc:
+                logger.warning("保存论文总数缓存失败: %s", exc)
+            return count
 
 
 def run_server(
