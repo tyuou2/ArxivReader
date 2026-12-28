@@ -1,8 +1,16 @@
-# arXiv Reader 📚
+# arXiv Reader · 研究主题版
 
-每天自动获取指定领域的 arXiv 新论文，用 GPT 翻译成中文，生成一个可以浏览的网站（https://paper.axi404.top）。
+按研究主题阅读每天的 arXiv 新论文。当前配置关注 **LLM、Agent、Graph、Graph + LLM 和 Graph + Agent**。你可以在 [在线阅读站](https://arxiv.linxii.top) 浏览论文，也可以自行部署并配置感兴趣的主题。
 
-### 工作方式
+本版本由 [林夕夕（tyuou2）](https://github.com/tyuou2) 基于 [Axi（Axi404）的 ArxivReader](https://github.com/Axi404/ArxivReader) 修改并独立维护。感谢 Axi 和上游贡献者提供论文抓取、翻译、调度和阅读界面。上游站点为 [paper.axi404.top](https://paper.axi404.top)。
+
+## 本版本的主要改动
+
+- **主题筛选**：用 arXiv 官方分类确定抓取范围，再按标题和摘要中的关键词筛选论文。只翻译匹配论文的标题和摘要。修改配置中的 `topic_keywords` 和 `topics` 即可调整主题。
+- **按主题阅读**：首页归档中的 G+L 和 G+A 分别代表 Graph + LLM 和 Graph + Agent。每日页将各主题排在同一页，点击右侧目录即可跳转。一篇论文可以属于多个主题，因此各主题数量之和可能大于去重后的论文总数。
+- **加载与部署**：每日处理完成后主动刷新首页论文总数缓存。首页和每日页增加了适配浅色与深色主题的加载动画。服务器可定时检查前端更新并保留上一版备份。
+
+## 工作方式
 
 - **抓取**：直接解析 arXiv 的列表页 `https://arxiv.org/list/<分类>/new`。列表页上已经有标题、作者、Comments、主类和摘要，一个分类请求一次，四个分类几秒钟就抓完，不再逐篇打开 abs 页。每个分类会和页头写的数量对照，对不上就在日志里报警。列表页上缺标题或摘要的条目（很少见）才回退去请求 abs 页。
 - **新提交和 cross-list**：除了新提交，也可以收 cross-list（主类在别的分类、同时挂到这个分类的论文），见 `arxiv.include_cross_lists`。数据里每篇论文都标了它在这个分类里是 `new` 还是 `cross`。
@@ -18,14 +26,15 @@
 ### 1. 环境要求
 
 - Python 3.10+
-- OpenAI API Key
+- 翻译需要兼容 OpenAI 接口的模型服务和 API Key，试跑可使用 `--no-llm`
+- 本地开发或构建前端需要 Node.js 和 pnpm
 
 ### 2. 安装
 
 ```bash
 # 克隆项目
-git clone https://github.com/yourusername/arxiv_reader.git
-cd arxiv_reader
+git clone https://github.com/tyuou2/ArxivReader.git
+cd ArxivReader
 
 # 安装依赖
 pip install -r requirements.txt
@@ -231,8 +240,9 @@ pnpm build && API_URL=http://127.0.0.1:7298 pnpm serve   # 看构建结果，路
 
 ### 服务器部署
 
-- 后端两个 systemd 服务：`arxiv-reader`（守护进程，等公告、抓取、翻译）和 `arxiv-web`（`python3 arxiv_web.py --host 127.0.0.1 --port 7298`）。代码在 `/opt/arxiv-reader`，更新就是 `git pull --ff-only` 再重启对应的服务。
-- 网页：`deploy/deploy-web.sh` 在本机构建、跑检查和测试，再 rsync 到服务器的 `/var/www/paper.axi404.top`。服务器上不需要 Node。
+- 后端由两个 systemd 服务运行。`arxiv-reader` 负责抓取和翻译，`arxiv-web` 在 `127.0.0.1:7298` 提供 API。更新后端代码后，需手动重启对应服务。
+- 前端可用 [systemd 定时器](deploy/systemd/arxivreader-web-deploy.timer) 每天 05:00 在服务器运行 [部署脚本](deploy/deploy-web.sh)。脚本拉取代码，前端有变化时用 pnpm 检查并构建，发布到 `/var/www/arxivreader`，上一版保存在 `/var/backups/arxivreader-web/previous`。启用前请核对 [服务文件](deploy/systemd/arxivreader-web-deploy.service) 中的项目路径和 Node.js 环境。
+- 使用下方上游 nginx 模板时，请将域名、站点目录和证书路径改为自己的部署配置。
 - nginx 配置在 `deploy/nginx/paper.axi404.top.conf`：静态文件直接发，`/daily/<日期>` 都给 `daily/index.html`，`/api/` 转给 7298。
 
 ### 支持的 arXiv 类别
@@ -350,7 +360,7 @@ arxiv_reader/
 
 ## 📄 许可证
 
-本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+本版本沿用上游的 [MIT 许可证](LICENSE)，保留原始版权声明。新增的署名仅适用于 tyuou2 对本版本所做的修改。复制或分发本软件或其重要部分时，请一并保留 LICENSE 中的版权声明和许可声明。
 
 ## 🙏 致谢
 
@@ -361,9 +371,9 @@ arxiv_reader/
 
 ## 📞 联系方式
 
-- 项目地址: [GitHub](https://github.com/Axi404/ArxivReader)
-- 问题反馈: [Issues](https://github.com/Axi404/ArxivReader/issues)
-- 邮件联系: axihelloworld@gmail.com
+- 本版本仓库：[tyuou2/ArxivReader](https://github.com/tyuou2/ArxivReader)
+- 本版本问题反馈：[提交 Issue](https://github.com/tyuou2/ArxivReader/issues)
+- 上游项目：[Axi404/ArxivReader](https://github.com/Axi404/ArxivReader)
 
 ---
 
