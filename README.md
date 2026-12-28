@@ -364,6 +364,7 @@ arxiv_reader/
 
 ## 🙏 致谢
 
+- 特别感谢 [Axi（Axi404）](https://github.com/Axi404) 开源 [ArxivReader](https://github.com/Axi404/ArxivReader)。本版本沿用了原项目的论文抓取、定时调度、翻译流程和阅读界面，并在此基础上增加了自定义研究主题等功能。
 - [arXiv](https://arxiv.org/) - 提供优秀的学术论文平台
 - [OpenAI](https://openai.com/) - 提供强大的 GPT API
 - [幻觉翻译](https://hjfy.top/) - 提供论文翻译服务
